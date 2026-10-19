@@ -1,16 +1,28 @@
 <script lang="ts">
+  import { UploadService } from "../../../bindings/github.com/sillsdev/appbuilder-support-data-collector";
   import { getSelectedProjectDataItems } from "../../components/projectData";
   import { upload } from "../state.svelte";
   import { m } from "../../lib/paraglide/messages.js";
 
   let selectedItems = $derived(getSelectedProjectDataItems(upload.selectedProjectData, upload.project));
+  let loading = $state(false);
+  let error = $state("");
 
   export function canNext(): boolean {
     return upload.accessGranted;
   }
 
-  function getAccess(): void {
-    upload.accessGranted = true;
+  async function getAccess(): Promise<void> {
+    loading = true;
+    error = "";
+    try {
+      await UploadService.GetUploadAccess(upload.uploadUrl);
+      upload.accessGranted = true;
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    } finally {
+      loading = false;
+    }
   }
 </script>
 
@@ -52,14 +64,14 @@
 
 <section class="mt-5 rounded-box border border-base-300 bg-base-200 p-4">
   <h3 class="text-sm font-semibold">{m.access_status()}</h3>
-  {#if upload.accessGranted}
+   {#if upload.accessGranted}
     <p class="mt-2 text-sm text-success">
       {m.access_granted()}
     </p>
   {:else}
-    <p class="mt-2 text-sm text-base-content/70">
-      {m.access_not_granted()}
+    <p class="mt-2 text-sm {error ? 'text-error' : 'text-base-content/70'}">
+      {error || m.access_not_granted()}
     </p>
-    <button class="dy-btn dy-btn-sm dy-btn-primary mt-4" onclick={getAccess}>{m.get_access()}</button>
+    <button class="dy-btn dy-btn-sm dy-btn-primary mt-4" disabled={loading} onclick={getAccess}>{m.get_access()}</button>
   {/if}
 </section>

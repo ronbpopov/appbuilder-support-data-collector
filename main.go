@@ -44,6 +44,7 @@ func main() {
 		Services: []application.Service{
 			application.NewService(projectService),
 			application.NewService(&SettingsService{settings: settings}),
+			application.NewService(uploadService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
