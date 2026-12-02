@@ -7,17 +7,24 @@
   let selectedItems = $derived(getSelectedProjectDataItems(upload.selectedProjectData, upload.project));
   let loading = $state(false);
   let error = $state("");
+  let granted = $derived(upload.accessGrantedFor !== "" && upload.accessGrantedFor === upload.uploadUrl.trim());
 
   export function canNext(): boolean {
-    return upload.accessGranted;
+    return granted;
+  }
+
+  export function canBack(): boolean {
+    return !loading;
   }
 
   async function getAccess(): Promise<void> {
+    const requested = upload.uploadUrl.trim();
     loading = true;
     error = "";
+    upload.accessGrantedFor = "";
     try {
-      await UploadService.GetUploadAccess(upload.uploadUrl);
-      upload.accessGranted = true;
+      await UploadService.GetUploadAccess(requested);
+      if (upload.uploadUrl.trim() === requested) upload.accessGrantedFor = requested;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -64,7 +71,7 @@
 
 <section class="mt-5 rounded-box border border-base-300 bg-base-200 p-4">
   <h3 class="text-sm font-semibold">{m.access_status()}</h3>
-   {#if upload.accessGranted}
+  {#if granted}
     <p class="mt-2 text-sm text-success">
       {m.access_granted()}
     </p>

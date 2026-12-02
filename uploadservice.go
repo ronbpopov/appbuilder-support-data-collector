@@ -2,10 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
-	"path"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,20 +25,51 @@ type UploadToken struct {
 	URL string `json:"Url"`
 }
 
+func (t *UploadToken) validate() error {
+	if t.AccessKeyID == "" || t.SecretAccessKey == "" || t.SessionToken == "" || !strings.HasPrefix(t.URL, "s3://") {
+		return errors.New("the support system sent an incomplete upload token")
+	}
+	if !t.Expiration.After(time.Now()) {
+		return errors.New("the support system sent an expired upload token")
+	}
+	return nil
+}
+
 // UploadService gets access to upload support data to the support system.
 type UploadService struct {
-	// token is kept here for the upload, so the credentials never reach the frontend.
+	mu    sync.Mutex
 	token *UploadToken
+	gen   int
+}
+
+func isLoopback(u *url.URL) bool {
+	host := u.Hostname()
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // GetUploadAccess asks Scriptoria for a token to upload to the support request
 // that uploadURL links to, e.g. https://app.scriptoria.io/support-data/<id>.
 func (s *UploadService) GetUploadAccess(uploadURL string) error {
-	u, err := url.Parse(uploadURL)
-	if err != nil || u.Host == "" {
+	s.mu.Lock()
+	s.gen++
+	gen := s.gen
+	s.token = nil
+	s.mu.Unlock()
+
+	u, err := url.Parse(strings.TrimSpace(uploadURL))
+	if err != nil {
 		return fmt.Errorf("%q is not a valid upload location", uploadURL)
 	}
-	tokenURL := u.Scheme + "://" + u.Host + "/support-data/" + path.Base(u.Path) + "/token"
+	secure := u.Scheme == "https" || (u.Scheme == "http" && isLoopback(u))
+	id, ok := strings.CutPrefix(u.Path, "/support-data/")
+	if !secure || u.Host == "" || !ok || id == "" || strings.Contains(id, "/") {
+		return fmt.Errorf("%q is not a valid upload location", uploadURL)
+	}
+	tokenURL := u.Scheme + "://" + u.Host + "/support-data/" + url.PathEscape(id) + "/token"
 
 	req, err := http.NewRequest(http.MethodPost, tokenURL, nil)
 	if err != nil {
@@ -55,6 +89,15 @@ func (s *UploadService) GetUploadAccess(uploadURL string) error {
 	var token UploadToken
 	if err := json.NewDecoder(res.Body).Decode(&token); err != nil {
 		return fmt.Errorf("the support system sent an invalid upload token: %w", err)
+	}
+	if err := token.validate(); err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if gen != s.gen {
+		return errors.New("a newer upload access request replaced this one")
 	}
 	s.token = &token
 	return nil

@@ -11,8 +11,8 @@ export const upload = $state({
   project: undefined as ProjectInfo | undefined,
   /** Where the support data will be sent. */
   uploadUrl: "",
-  /** Whether the mock access flow has been completed. */
-  accessGranted: false,
+  /** The upload URL that Scriptoria issued an upload token for, or "" if none. The token itself is kept in Go. */
+  accessGrantedFor: "",
   /** The project data categories requested by support and selected for upload. */
   selectedProjectData: {
     projectConfiguration: true,
