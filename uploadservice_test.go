@@ -10,7 +10,8 @@ const testRequestID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
 func TestGetUploadAccess(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/support-data/"+testRequestID+"/upload/token" {
+		if r.Method != http.MethodPost || r.URL.Path != "/support-data/"+testRequestID+"/token" ||
+			r.Header.Get("Use") != "Upload" {
 			http.NotFound(w, r)
 			return
 		}

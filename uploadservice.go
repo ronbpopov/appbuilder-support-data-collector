@@ -35,9 +35,15 @@ func (s *UploadService) GetUploadAccess(uploadURL string) error {
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("%q is not a valid upload location", uploadURL)
 	}
-	tokenURL := u.Scheme + "://" + u.Host + "/support-data/" + path.Base(u.Path) + "/upload/token"
+	tokenURL := u.Scheme + "://" + u.Host + "/support-data/" + path.Base(u.Path) + "/token"
 
-	res, err := httpClient.Post(tokenURL, "application/json", nil)
+	req, err := http.NewRequest(http.MethodPost, tokenURL, nil)
+	if err != nil {
+		return fmt.Errorf("could not create the token request: %w", err)
+	}
+	req.Header.Set("Use", "Upload")
+
+	res, err := httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("could not reach the support system: %w", err)
 	}
