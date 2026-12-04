@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,14 @@ import (
 )
 
 const testRequestID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+func errorCode(err error) string {
+	var accessErr *UploadAccessError
+	if errors.As(err, &accessErr) {
+		return accessErr.Code
+	}
+	return ""
+}
 
 func newTokenServer(t *testing.T, body string) *httptest.Server {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,8 +53,8 @@ func TestGetUploadAccess(t *testing.T) {
 		}
 	}
 
-	if err := service.GetUploadAccess(server.URL + "/support-data/unknown"); err == nil {
-		t.Error("expected an error for an unknown support request")
+	if code := errorCode(service.GetUploadAccess(server.URL + "/support-data/unknown")); code != ErrAccessDenied {
+		t.Errorf("unknown request: got code %q, want %q", code, ErrAccessDenied)
 	}
 	if service.token != nil {
 		t.Error("a failed call must not leave the old token behind")
@@ -67,8 +76,8 @@ func TestGetUploadAccessRejectsBadLocations(t *testing.T) {
 		server.URL + "/anything/else/x",
 	} {
 		service := &UploadService{}
-		if err := service.GetUploadAccess(input); err == nil {
-			t.Errorf("%q: expected an error", input)
+		if code := errorCode(service.GetUploadAccess(input)); code != ErrInvalidURL {
+			t.Errorf("%q: got code %q, want %q", input, code, ErrInvalidURL)
 		}
 	}
 }
@@ -82,11 +91,21 @@ func TestGetUploadAccessRejectsBadTokens(t *testing.T) {
 	} {
 		server := newTokenServer(t, body)
 		service := &UploadService{}
-		if err := service.GetUploadAccess(server.URL + "/support-data/" + testRequestID); err == nil {
-			t.Errorf("%s: expected an error", name)
+		if code := errorCode(service.GetUploadAccess(server.URL + "/support-data/" + testRequestID)); code != ErrInvalidToken {
+			t.Errorf("%s: got code %q, want %q", name, code, ErrInvalidToken)
 		}
 		if service.token != nil {
 			t.Errorf("%s: the token must not be kept", name)
 		}
+	}
+}
+
+func TestGetUploadAccessUnreachable(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	location := server.URL + "/support-data/" + testRequestID
+	server.Close()
+
+	if code := errorCode((&UploadService{}).GetUploadAccess(location)); code != ErrUnreachable {
+		t.Errorf("got code %q, want %q", code, ErrUnreachable)
 	}
 }

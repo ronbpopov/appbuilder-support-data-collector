@@ -17,6 +17,13 @@
     return !loading;
   }
 
+  const accessErrors: Record<string, () => string> = {
+    invalid_url: m.access_invalid_url,
+    unreachable: m.access_unreachable,
+    access_denied: m.access_denied,
+    invalid_token: m.access_invalid_token,
+  };
+
   async function getAccess(): Promise<void> {
     const requested = upload.uploadUrl.trim();
     loading = true;
@@ -77,7 +84,7 @@
     </p>
   {:else}
     <p class="mt-2 text-sm {error ? 'text-error' : 'text-base-content/70'}">
-      {error || m.access_not_granted()}
+      {(accessErrors[error] ?? m.access_not_granted)()}
     </p>
     <button class="dy-btn dy-btn-sm dy-btn-primary mt-4" disabled={loading} onclick={getAccess}>{m.get_access()}</button>
   {/if}

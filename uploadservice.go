@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -13,6 +14,29 @@ import (
 )
 
 var httpClient = &http.Client{Timeout: 30 * time.Second}
+
+// Codes returned by GetUploadAccess. The frontend turns them into localized messages.
+const (
+	ErrInvalidURL   = "invalid_url"
+	ErrUnreachable  = "unreachable"
+	ErrAccessDenied = "access_denied"
+	ErrInvalidToken = "invalid_token"
+	ErrReplaced     = "replaced"
+)
+
+// UploadAccessError's message is a code the frontend can localize. Err is the detail, for logs only.
+type UploadAccessError struct {
+	Code string
+	Err  error
+}
+
+func (e *UploadAccessError) Error() string { return e.Code }
+func (e *UploadAccessError) Unwrap() error { return e.Err }
+
+func accessError(code string, err error) error {
+	log.Printf("upload access failed (%s): %v", code, err)
+	return &UploadAccessError{Code: code, Err: err}
+}
 
 // UploadToken is the temporary AWS access that Scriptoria gives for uploading support data.
 type UploadToken struct {
@@ -62,42 +86,42 @@ func (s *UploadService) GetUploadAccess(uploadURL string) error {
 
 	u, err := url.Parse(strings.TrimSpace(uploadURL))
 	if err != nil {
-		return fmt.Errorf("%q is not a valid upload location", uploadURL)
+		return accessError(ErrInvalidURL, err)
 	}
 	secure := u.Scheme == "https" || (u.Scheme == "http" && isLoopback(u))
 	id, ok := strings.CutPrefix(u.Path, "/support-data/")
 	if !secure || u.Host == "" || !ok || id == "" || strings.Contains(id, "/") {
-		return fmt.Errorf("%q is not a valid upload location", uploadURL)
+		return accessError(ErrInvalidURL, fmt.Errorf("%q is not a valid upload location", uploadURL))
 	}
 	tokenURL := u.Scheme + "://" + u.Host + "/support-data/" + url.PathEscape(id) + "/token"
 
 	req, err := http.NewRequest(http.MethodPost, tokenURL, nil)
 	if err != nil {
-		return fmt.Errorf("could not create the token request: %w", err)
+		return accessError(ErrInvalidURL, err)
 	}
 	req.Header.Set("Use", "Upload")
 
 	res, err := httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("could not reach the support system: %w", err)
+		return accessError(ErrUnreachable, err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("the support system did not give access to upload (%s)", res.Status)
+		return accessError(ErrAccessDenied, fmt.Errorf("token request returned %s", res.Status))
 	}
 
 	var token UploadToken
 	if err := json.NewDecoder(res.Body).Decode(&token); err != nil {
-		return fmt.Errorf("the support system sent an invalid upload token: %w", err)
+		return accessError(ErrInvalidToken, err)
 	}
 	if err := token.validate(); err != nil {
-		return err
+		return accessError(ErrInvalidToken, err)
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if gen != s.gen {
-		return errors.New("a newer upload access request replaced this one")
+		return accessError(ErrReplaced, errors.New("a newer upload access request replaced this one"))
 	}
 	s.token = &token
 	return nil
